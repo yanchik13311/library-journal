@@ -47,7 +47,8 @@ let API=ls("api")||"";
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,0)}-${String(d.getDate()).padStart(2,0)}`,dm=s=>s.split("-").reverse().join(".");
 const can=p=>S.user&&(S.user.role==="admin"||S.user.perms.includes(p));
 const toast=m=>{const t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display="none",3000)};
-async function api(a,b={}){let j;try{j=await(await fetch(API,{method:"POST",body:JSON.stringify({a,token:S.tok,...b})})).json()}catch(e){throw new Error("Немає звʼязку з таблицею. Перевірте інтернет і адресу API.")}
+async function api(a,b={}){let t,j;try{t=await(await fetch(API,{method:"POST",body:JSON.stringify({a,token:S.tok,...b})})).text()}catch(e){throw new Error("Немає звʼязку: перевірте інтернет і адресу таблиці.")}
+try{j=JSON.parse(t)}catch(e){throw new Error("Скрипт не відповів. У розгортанні має бути «Хто має доступ: Усі» і потрібна Нова версія.")}
 if(j.err==="auth"){logout();throw new Error("Сесія завершилась. Увійдіть знову.")}if(j.err)throw new Error(j.err);return j}
 function logout(){ls("tok",null);S.tok=S.user=null;boot()}
 function boot(){$("#lo").style.display=S.user?"":"none";$("#nav").innerHTML="";
@@ -60,7 +61,8 @@ $("#nav").innerHTML=tabs.map(t=>`<button class="${t[0]===S.tab?"on":""}" data-ac
 ({visit:vVisit,history:vHist,stats:vStats,settings:vSet})[S.tab]()}
 const ACT={
 async login(){try{const j=await api("login",{login:$("#lg").value,password:$("#pw").value});Object.assign(S,{tok:j.token,user:j.user,cfg:j.cfg});ls("tok",j.token);boot()}catch(e){$("#lm").textContent=e.message}},
-setApi(){const v=$("#api").value.trim();if(!/^https:\/\/script\.google\.com\/.+\/exec$/.test(v))return $("#lm").textContent="Це не схоже на адресу. Вона має починатися з https://script.google.com і закінчуватися на /exec";ls("api",v);API=v;boot()},
+async setApi(){const v=$("#api").value.trim(),m=$("#lm");if(!/^https:\/\/script\.google\.com\/.+\/exec$/.test(v))return m.textContent="Адреса має починатися з https://script.google.com і закінчуватися на /exec";m.textContent="Перевіряю зʼєднання…";
+try{const j=await(await fetch(v)).json();if(!j.ok)throw 0}catch(e){return m.textContent="Скрипт не відповідає. Розгортання: «Виконувати від імені: я», «Хто має доступ: Усі»."}ls("api",v);API=v;boot()},
 resetApi(){ls("api",null);API="";boot()},
 logout,tab(t,d){S.tab=d.t;boot()},
 async save(){const b=$("#sv");b.disabled=true;await api("add",{data:S.sel});S.sel={};vVisit();$("#msg").textContent="✓ Відвідувача записано"},
