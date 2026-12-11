@@ -35,13 +35,20 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:7px 6px;b
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:9}
 .ph{display:none}
 @media print{header,nav,.noprint,#toast{display:none!important}body{background:#fff}.card{border:0;padding:0}.ph{display:block;margin-bottom:12px}.bar{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+
+.kps{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.kp{background:#fff;border:1px solid var(--bd);border-radius:10px;padding:12px}
+.tot.s{font-size:26px;line-height:50px}.sm{font-size:13px}.up{color:#1d6b3a;font-weight:600}.dn{color:var(--red);font-weight:600}
+.sign{margin-top:16px;font-size:13px;color:var(--mut)}
+@page{size:A4;margin:0}
+@media print{body{padding:14mm 16mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.pb{break-before:page;page-break-before:always}.kp{border:1px solid #bbb}}
 </style></head><body>
 <header><div><div style="display:block"><h1>Чернівецька наукова медична бібліотека</h1><small>Журнал відвідувачів · вул. Кафедральна</small></div><button class="out" id="lo" style="display:none" data-act="logout">Вийти</button></div></header>
 <nav id="nav"></nav><main id="view"></main><div id="toast"></div>
 <script>
 const $=s=>document.querySelector(s),E=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const P={visit:"Відвідувач",history:"Історія",stats:"Статистика",delete:"Видаляти записи в історії"};
-const S={tab:"",sel:{},per:"month",rows:[]};
+const S={tab:"",sel:{},per:"month",rows:[],opts:{compare:"prev"}};
 const ls=(k,v)=>{try{return v===undefined?localStorage.getItem(k):v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
 let API=ls("api")||"";
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,0)}-${String(d.getDate()).padStart(2,0)}`,dm=s=>s.split("-").reverse().join(".");
@@ -60,55 +67,92 @@ if(!tabs.some(t=>t[0]===S.tab))S.tab=tabs[0][0];
 $("#nav").innerHTML=tabs.map(t=>`<button class="${t[0]===S.tab?"on":""}" data-act="tab" data-t="${t[0]}">${t[1]}</button>`).join("");
 ({visit:vVisit,history:vHist,stats:vStats,settings:vSet})[S.tab]()}
 const ACT={
-async login(){try{const j=await api("login",{login:$("#lg").value,password:$("#pw").value});Object.assign(S,{tok:j.token,user:j.user,cfg:j.cfg});ls("tok",j.token);boot()}catch(e){$("#lm").textContent=e.message}},
+async login(){try{const j=await api("login",{login:$("#lg").value,password:$("#pw").value});Object.assign(S,{tok:j.token,user:j.user,cfg:j.cfg,opts:j.opts||S.opts});ls("tok",j.token);boot()}catch(e){$("#lm").textContent=e.message}},
 async setApi(){const v=$("#api").value.trim(),m=$("#lm");if(!/^https:\/\/script\.google\.com\/.+\/exec$/.test(v))return m.textContent="Адреса має починатися з https://script.google.com і закінчуватися на /exec";m.textContent="Перевіряю зʼєднання…";
 try{const j=await(await fetch(v)).json();if(!j.ok)throw 0}catch(e){return m.textContent="Скрипт не відповідає. Розгортання: «Виконувати від імені: я», «Хто має доступ: Усі»."}ls("api",v);API=v;boot()},
 resetApi(){ls("api",null);API="";boot()},
 logout,tab(t,d){S.tab=d.t;boot()},
-async save(){const b=$("#sv");b.disabled=true;await api("add",{data:S.sel});S.sel={};vVisit();$("#msg").textContent="✓ Відвідувача записано"},
+async save(){const b=$("#sv");b.disabled=true;await api("add",{data:{...S.sel,_card:$("#card").value.trim().toUpperCase()}});S.sel={};vVisit();$("#msg").innerHTML='✓ Відвідувача записано <button class="x" style="text-decoration:underline;font-size:14px" data-act="undo">Скасувати</button>'},
 async del(t,d){if(!confirm("Видалити цей запис?"))return;await api("del",{id:d.id});await loadHist()},
-per(t,d){S.per=d.p;vStats()},
+per(t,d){S.per=d.p;if(d.p==="month")S.pm=null;vStats()},
 async share(){const x=statText();if(navigator.share){try{await navigator.share({title:"Статистика відвідувачів",text:x})}catch(e){}}else{await navigator.clipboard.writeText(x);toast("Статистику скопійовано")}},
 print(){window.print()},
+async pdf(){S.per="month";await vStats();toast("У вікні друку оберіть «Зберегти як PDF»");setTimeout(()=>window.print(),500)},
+async undo(){await api("undo");toast("Останній запис скасовано");$("#msg").textContent="";tcnt()},
+csv(){const q=v=>{let s=String(v??"");if(/^[=+\-@]/.test(s))s="'"+s;return`"${s.replace(/"/g,'""')}"`};
+const L=[["Дата","Час",...S.cfg.map(c=>c.name),"Номер квитка","Хто"],...S.hrows.map(r=>[dm(r.date),r.time,...S.cfg.map(c=>r.data[c.id]||""),r.data._card||"",r.who])];
+const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+L.map(l=>l.map(q).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}));a.download=`vidviduvachi_${$("#d1").value}_${$("#d2").value}.csv`;a.click()},
 // налаштування
 catAdd(){S.draft.push({id:"c"+Date.now(),name:"Нова категорія",options:[]});vSet(true)},
 catDel(t,d){if(confirm("Видалити категорію? Старі записи збережуться в таблиці."))S.draft.splice(+d.c,1),vSet(true)},
 optAdd(t,d){const i=$(`#o${d.c}`),v=i.value.trim();if(v&&!S.draft[d.c].options.includes(v))S.draft[d.c].options.push(v);vSet(true)},
 optDel(t,d){S.draft[d.c].options.splice(+d.o,1);vSet(true)},
-async cfgSave(){if(S.draft.some(c=>!c.name.trim()||c.options.length<2))return toast("У кожної категорії має бути назва й щонайменше 2 пункти");await api("saveCfg",{cfg:S.draft});S.cfg=JSON.parse(JSON.stringify(S.draft));toast("Збережено")},
+async cfgSave(){if(S.draft.some(c=>!c.name.trim()||c.options.length<2))return toast("У кожної категорії має бути назва й щонайменше 2 пункти");await api("saveCfg",{cfg:S.draft,opts:S.dopts});S.cfg=JSON.parse(JSON.stringify(S.draft));S.opts={...S.dopts};toast("Збережено")},
 async uSave(){await api("userSave",{login:$("#ul").value,name:$("#un").value,password:$("#up").value,role:$("#ur").value,perms:[...document.querySelectorAll(".pm:checked")].map(x=>x.value)});toast("Користувача збережено");uList()},
 uEdit(t,d){const u=S.users[+d.u];$("#ul").value=u.login;$("#un").value=u.name;$("#ur").value=u.role;$("#up").value="";document.querySelectorAll(".pm").forEach(c=>c.checked=u.perms.includes(c.value));$("#ul").scrollIntoView()},
 async uDel(t,d){if(confirm("Видалити користувача?")){await api("userDel",{login:d.l});uList()}}};
 document.addEventListener("click",async e=>{const t=e.target.closest("[data-act]");if(!t)return;try{await ACT[t.dataset.act]?.(t,t.dataset)}catch(x){toast(x.message);if(t.id==="sv")t.disabled=false}});
 document.addEventListener("input",e=>{const t=e.target;if(t.dataset.cn!==undefined)S.draft[t.dataset.cn].name=t.value});
 document.addEventListener("keydown",e=>{if(e.key==="Enter"){if(e.target.id==="pw")ACT.login();if(e.target.dataset.oa!==undefined)e.target.nextElementSibling.click()}});
-document.addEventListener("change",e=>{if(e.target.matches(".chip[data-c]"))return});
+document.addEventListener("change",e=>{if(e.target.id==="cmp")S.dopts.compare=e.target.value});
 // ---- Відвідувач
-function vVisit(){S.sel={};$("#view").innerHTML=S.cfg.map(c=>`<section class="card"><h3>${E(c.name)}</h3><div class="chips">${c.options.map(o=>`<button class="chip" data-c="${c.id}" data-o="${E(o)}">${E(o)}</button>`).join("")}</div></section>`).join("")+`<button class="save" id="sv" data-act="save" disabled>Записати відвідувача</button><p class="msg" id="msg"></p>`;
-document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{document.querySelectorAll(`.chip[data-c="${b.dataset.c}"]`).forEach(x=>x.classList.remove("on"));b.classList.add("on");S.sel[b.dataset.c]=b.dataset.o;$("#sv").disabled=!S.cfg.every(c=>S.sel[c.id]);$("#msg").textContent=""})}
+function vVisit(){S.sel={};$("#view").innerHTML=`<div class="mut" id="tc" style="margin-bottom:8px"></div>`+S.cfg.map(c=>`<section class="card"><h3>${E(c.name)}</h3><div class="chips">${c.options.map(o=>`<button class="chip" data-c="${c.id}" data-o="${E(o)}">${E(o)}</button>`).join("")}</div></section>`).join("")+`<section class="card"><h3>Номер читацького квитка</h3><input id="card" placeholder="Необов’язково" maxlength="30" autocomplete="off"></section><button class="save" id="sv" data-act="save" disabled>Записати відвідувача</button><p class="msg" id="msg"></p>`;
+document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{document.querySelectorAll(`.chip[data-c="${b.dataset.c}"]`).forEach(x=>x.classList.remove("on"));b.classList.add("on");S.sel[b.dataset.c]=b.dataset.o;$("#sv").disabled=!S.cfg.every(c=>S.sel[c.id]);$("#msg").textContent=""});tcnt()}
+function tcnt(){api("today").then(j=>{const e=$("#tc");if(e)e.textContent=`Сьогодні відвідувачів: ${j.n}`}).catch(()=>{})}
 // ---- Історія
-function vHist(){const t=new Date(),w=new Date(t-6*864e5);$("#view").innerHTML=`<div class="card f">З <input type="date" id="d1" value="${iso(w)}"> по <input type="date" id="d2" value="${iso(t)}"></div><div class="card sc" id="tb"></div>`;$("#d1").onchange=$("#d2").onchange=loadHist;loadHist()}
-async function loadHist(){const tb=$("#tb");tb.textContent="Завантаження…";try{const {rows}=await api("list",{from:$("#d1").value,to:$("#d2").value});rows.reverse();
-tb.innerHTML=rows.length?`<table><tr><th>Дата</th><th>Час</th>${S.cfg.map(c=>`<th>${E(c.name)}</th>`).join("")}<th>Хто</th><th></th></tr>${rows.map(r=>`<tr><td>${dm(r.date)}</td><td>${E(r.time)}</td>${S.cfg.map(c=>`<td>${E(r.data[c.id]||"—")}</td>`).join("")}<td>${E(r.who)}</td><td>${can("delete")?`<button class="x" data-act="del" data-id="${r.id}">✕</button>`:""}</td></tr>`).join("")}</table>`:`<span class="mut">За цей період записів немає.</span>`}catch(e){tb.textContent=e.message}}
+function vHist(){const t=new Date(),w=new Date(t-6*864e5);$("#view").innerHTML=`<div class="card f">З <input type="date" id="d1" value="${iso(w)}"> по <input type="date" id="d2" value="${iso(t)}"><button class="btn alt" data-act="csv">Вивантажити в Excel</button></div><div class="card sc" id="tb"></div>`;$("#d1").onchange=$("#d2").onchange=loadHist;loadHist()}
+async function loadHist(){const tb=$("#tb");tb.textContent="Завантаження…";try{const {rows}=await api("list",{from:$("#d1").value,to:$("#d2").value});S.hrows=[...rows];rows.reverse();
+tb.innerHTML=rows.length?`<table><tr><th>Дата</th><th>Час</th>${S.cfg.map(c=>`<th>${E(c.name)}</th>`).join("")}<th>Квиток</th><th>Хто</th><th></th></tr>${rows.map(r=>`<tr><td>${dm(r.date)}</td><td>${E(r.time)}</td>${S.cfg.map(c=>`<td>${E(r.data[c.id]||"—")}</td>`).join("")}<td>${E(r.data._card||"")}</td><td>${E(r.who)}</td><td>${can("delete")?`<button class="x" data-act="del" data-id="${r.id}">✕</button>`:""}</td></tr>`).join("")}</table>`:`<span class="mut">За цей період записів немає.</span>`}catch(e){tb.textContent=e.message}}
 // ---- Статистика
-function range(p){const t=new Date(),y=t.getFullYear(),m=t.getMonth();return{day:[t,t],week:[new Date(y,m,t.getDate()-(t.getDay()+6)%7),new Date(y,m,t.getDate()-(t.getDay()+6)%7+6)],month:[new Date(y,m,1),new Date(y,m+1,0)],year:[new Date(y,0,1),new Date(y,11,31)]}[p].map(iso)}
+function range(p){const t=new Date(),y=t.getFullYear(),m=t.getMonth();return{day:[t,t],week:[new Date(y,m,t.getDate()-(t.getDay()+6)%7),new Date(y,m,t.getDate()-(t.getDay()+6)%7+6)],month:S.pm?(()=>{const q=pd(S.pm+"-01");return[new Date(q.getFullYear(),q.getMonth(),1),new Date(q.getFullYear(),q.getMonth()+1,0)]})():[new Date(y,m,1),new Date(y,m+1,0)],year:[new Date(y,0,1),new Date(y,11,31)]}[p].map(iso)}
 function vStats(){const [a,b]=S.per==="custom"?[S.f||iso(new Date()),S.t||iso(new Date())]:range(S.per);S.f=a;S.t=b;
-$("#view").innerHTML=`<div class="card noprint"><div class="chips">${[["day","День"],["week","Тиждень"],["month","Місяць"],["year","Рік"],["custom","Свій період"]].map(x=>`<button class="chip${S.per===x[0]?" on":""}" data-act="per" data-p="${x[0]}">${x[1]}</button>`).join("")}</div>${S.per==="custom"?`<div class="f" style="margin-top:10px">З <input type="date" id="d1" value="${a}"> по <input type="date" id="d2" value="${b}"></div>`:""}</div>
+$("#view").innerHTML=`<div class="card noprint"><div class="chips">${[["day","День"],["week","Тиждень"],["month","Місяць"],["year","Рік"],["custom","Свій період"]].map(x=>`<button class="chip${S.per===x[0]?" on":""}" data-act="per" data-p="${x[0]}">${x[1]}</button>`).join("")}</div>${S.per==="custom"?`<div class="f" style="margin-top:10px">З <input type="date" id="d1" value="${a}"> по <input type="date" id="d2" value="${b}"></div>`:""}${S.per==="month"?`<div class="f" style="margin-top:10px">Місяць <input type="month" id="pm" value="${a.slice(0,7)}"></div>`:""}</div>
 <div class="ph"><h2>Чернівецька наукова медична бібліотека</h2><div>Статистика відвідувачів за ${dm(a)} – ${dm(b)}</div></div><div id="res"></div>
-<div class="f noprint"><button class="btn" data-act="share">Поділитись</button><button class="btn alt" data-act="print">Роздрукувати</button></div>`;
-if(S.per==="custom")$("#d1").onchange=$("#d2").onchange=()=>{S.f=$("#d1").value;S.t=$("#d2").value;calc()};calc()}
-async function calc(){const r=$("#res");r.textContent="Завантаження…";try{S.rows=(await api("list",{from:S.f,to:S.t})).rows;const n=S.rows.length;
-r.innerHTML=`<div class="card"><div class="mut">Відвідувачів за ${dm(S.f)} – ${dm(S.t)}</div><div class="tot">${n}</div></div>`+S.cfg.map(c=>{const k=c.options.map(o=>S.rows.filter(x=>x.data[c.id]===o).length),m=Math.max(1,...k);
-return `<div class="card"><h3>${E(c.name)}</h3>${c.options.map((o,i)=>`<div class="row"><span>${E(o)}</span><div class="bar" style="width:${k[i]/m*50}%"></div><b>${k[i]}${n?` · ${Math.round(k[i]/n*100)}%`:""}</b></div>`).join("")}</div>`}).join("")}catch(e){r.textContent=e.message}}
-function statText(){const n=S.rows.length;return `Чернівецька наукова медична бібліотека\nВідвідувачі за ${dm(S.f)} – ${dm(S.t)}: ${n}\n`+S.cfg.map(c=>`\n${c.name}:\n`+c.options.map(o=>{const k=S.rows.filter(x=>x.data[c.id]===o).length;return `• ${o}: ${k}${n?` (${Math.round(k/n*100)}%)`:""}`}).join("\n")).join("\n")}
+<div class="f noprint"><button class="btn" data-act="share">Поділитись</button><button class="btn alt" data-act="print">Роздрукувати</button><button class="btn alt" data-act="pdf">PDF за місяць</button></div>`;
+if(S.per==="custom")$("#d1").onchange=$("#d2").onchange=()=>{S.f=$("#d1").value;S.t=$("#d2").value;calc()};if(S.per==="month")$("#pm").onchange=()=>{S.pm=$("#pm").value||null;vStats()};return calc()}
+const MN=["січ","лют","бер","кві","тра","чер","лип","сер","вер","жов","лис","гру"];
+const pd=s=>{const[a,b,c]=s.split("-");return new Date(+a,+b-1,+c)},addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return iso(d)},diff=(a,b)=>Math.round((pd(b)-pd(a))/864e5);
+function prevRange(f,t){const c=S.opts.compare||"prev";if(c==="none")return null;const a=pd(f),b=pd(t);
+if(c==="year"){a.setFullYear(a.getFullYear()-1);b.setFullYear(b.getFullYear()-1);return[iso(a),iso(b)]}
+if(S.per==="month")return[iso(new Date(a.getFullYear(),a.getMonth()-1,1)),iso(new Date(a.getFullYear(),a.getMonth(),0))];
+if(S.per==="year")return[`${a.getFullYear()-1}-01-01`,`${a.getFullYear()-1}-12-31`];
+const n=diff(f,t)+1;return[addD(f,-n),addD(f,-1)]}
+function bucks(f,t,u){const r=[];if(u==="d"){for(let d=f;d<=t;d=addD(d,1))r.push([d,d.slice(8)])}else{const e=pd(t);for(let a=new Date(pd(f).getFullYear(),pd(f).getMonth(),1);a<=e;a=new Date(a.getFullYear(),a.getMonth()+1,1))r.push([iso(a).slice(0,7),MN[a.getMonth()]])}return r}
+const cnt=(rows,b,u)=>b.map(([k])=>rows.filter(x=>(u==="d"?x.date:x.date.slice(0,7))===k).length);
+const dl=(a,b)=>{if(b==null)return"";if(b===0)return a?'<span class="up">нові</span>':"";const p=Math.round((a-b)/b*100);return`<span class="${p>0?"up":p<0?"dn":""}">${p>0?"▲ +":p<0?"▼ −":""}${Math.abs(p)}%</span>`};
+function chart(a,p,lb){const W=640,H=230,L=32,B=24,T=12,n=a.length,m=Math.max(1,...a,...(p||[])),bw=(W-L)/n,y=v=>H-B-(H-B-T)*v/m,st=Math.ceil(n/14),tk=Math.min(4,m);let g="";
+for(let i=0;i<=tk;i++){const v=Math.round(m*i/tk),yy=y(v);g+=`<line x1="${L}" x2="${W}" y1="${yy}" y2="${yy}" stroke="#d6dfdc"/><text x="${L-5}" y="${yy+4}" text-anchor="end" font-size="11" fill="#5f716a">${v}</text>`}
+a.forEach((v,i)=>{const cx=L+i*bw+bw/2;g+=`<rect x="${L+i*bw+bw*.18}" y="${y(v)}" width="${bw*.64}" height="${H-B-y(v)}" fill="#1d4a40"/>`+(n<=31&&v?`<text x="${cx}" y="${y(v)-3}" text-anchor="middle" font-size="10" fill="#18231f">${v}</text>`:"")+(i%st===0?`<text x="${cx}" y="${H-8}" text-anchor="middle" font-size="11" fill="#5f716a">${lb[i]}</text>`:"")});
+if(p)g+=`<polyline fill="none" stroke="#b08a3c" stroke-width="2" stroke-dasharray="5 3" points="${p.map((v,i)=>`${L+i*bw+bw/2},${y(v)}`).join(" ")}"/>`;
+return`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`}
+async function calc(){const r=$("#res");r.textContent="Завантаження…";try{
+const pr=prevRange(S.f,S.t),from=pr&&pr[0]<S.f?pr[0]:S.f,all=(await api("list",{from,to:S.t})).rows;
+const cur=all.filter(x=>x.date>=S.f&&x.date<=S.t),prv=pr?all.filter(x=>x.date>=pr[0]&&x.date<=pr[1]):null;
+S.rows=cur;const n=cur.length,pn=prv?prv.length:null;S.pn=pn;
+const today=iso(new Date()),end=S.t<today?S.t:today,days=end>=S.f?diff(S.f,end)+1:0;
+const byD={};cur.forEach(x=>byD[x.date]=(byD[x.date]||0)+1);const pk=Object.entries(byD).sort((a,b)=>b[1]-a[1])[0];
+const hr=Array(24).fill(0);cur.forEach(x=>{const h=+x.time.slice(0,2);if(h>=0&&h<24)hr[h]++});const ph=hr.indexOf(Math.max(...hr));
+const u=diff(S.f,S.t)+1<=62?"d":"m",bk=bucks(S.f,S.t,u),c1=cnt(cur,bk,u),c2=prv?cnt(prv,bucks(pr[0],pr[1],u),u):null;
+const nz=hr.map((v,i)=>v?i:-1).filter(i=>i>=0),lo=Math.min(8,...nz),hi=Math.max(19,...nz),hs=hr.slice(lo,hi+1),hl=hs.map((v,i)=>lo+i);
+const typ=S.cfg.map(c=>{const k=c.options.map(o=>cur.filter(x=>x.data[c.id]===o).length),m=Math.max(...k);return m>0?c.options[k.indexOf(m)]:null}).filter(Boolean);
+const cc=[...new Set(cur.map(x=>x.data._card).filter(Boolean))];let nw=0;if(cc.length){const sn=new Set((await api("seen",{before:S.f})).cards);nw=cc.filter(c=>!sn.has(c)).length}S.uq=cc.length?{t:cc.length,n:nw}:null;
+const kp=(l,v,s,c)=>`<div class="kp"><div class="mut">${l}</div><div class="tot ${c||""}">${v}</div><div class="mut sm">${s||"&nbsp;"}</div></div>`,pl=pr?`${dm(pr[0])} – ${dm(pr[1])}`:"";
+r.innerHTML=`<div class="kps">`+kp("Усього відвідувачів",n,pn!=null?`було ${pn}, ${dl(n,pn)}`:"")+kp("Середньо на день",days?(n/days).toFixed(1).replace(".",","):"—",`за ${days} дн.`)+kp("Найбільше за день",pk?pk[1]:"—",pk?dm(pk[0]):"")+kp("Пік за годинами",n?`${ph}:00–${ph+1}:00`:"—",n?`${hr[ph]} відвідувачів`:"","s")+(cc.length?kp("Читачів із квитком",cc.length,`нових ${nw}, постійних ${cc.length-nw}`):"")+`</div>`
++(typ.length?`<div class="card"><b>Типовий відвідувач:</b> ${typ.map(E).join(", ")}</div>`:"")
++S.cfg.map(c=>{const k=c.options.map(o=>cur.filter(x=>x.data[c.id]===o).length),pv=c.options.map(o=>prv?prv.filter(x=>x.data[c.id]===o).length:null),m=Math.max(1,...k);
+return`<div class="card"><h3>${E(c.name)}</h3>${c.options.map((o,i)=>`<div class="row"><span>${E(o)}</span><div class="bar" style="width:${k[i]/m*40}%"></div><b>${k[i]}${n?` (${Math.round(k[i]/n*100)}%)`:""} ${dl(k[i],pv[i])}</b></div>`).join("")}</div>`}).join("")
++`<div class="pb"><div class="card"><h3>Динаміка відвідувань</h3>${chart(c1,c2,bk.map(x=>x[1]))}<div class="mut sm">Зелені стовпці: ${dm(S.f)} – ${dm(S.t)}${pr?`. Золота лінія: ${pl}`:""}</div></div>
+<div class="card"><h3>Відвідуваність за годинами</h3>${chart(hs,null,hl)}</div>
+<div class="sign">Сформовано ${new Date().toLocaleString("uk-UA",{dateStyle:"short",timeStyle:"short"})}, ${E(S.user.name)}${pr?`. Порівняння з періодом ${pl}`:""}</div></div>`}catch(e){r.textContent=e.message}}
+function statText(){const n=S.rows.length;return`Чернівецька наукова медична бібліотека\nВідвідувачі за ${dm(S.f)} – ${dm(S.t)}: ${n}${S.pn!=null?`\nПопередній період: ${S.pn}`:""}${S.uq?`\nЧитачів із квитком: ${S.uq.t} (нових ${S.uq.n}, постійних ${S.uq.t-S.uq.n})`:""}\n`+S.cfg.map(c=>`\n${c.name}:\n`+c.options.map(o=>{const k=S.rows.filter(x=>x.data[c.id]===o).length;return`• ${o}: ${k}${n?` (${Math.round(k/n*100)}%)`:""}`}).join("\n")).join("\n")}
 // ---- Налаштування
-function vSet(keep){if(!keep)S.draft=JSON.parse(JSON.stringify(S.cfg));
-$("#view").innerHTML=`<h2 style="margin:4px 0 10px">Категорії та пункти</h2>`+S.draft.map((c,i)=>`<section class="card"><div class="f"><input data-cn="${i}" value="${E(c.name)}" style="flex:1;font-weight:600"><button class="btn red" data-act="catDel" data-c="${i}">Видалити</button></div><div style="margin:8px 0">${c.options.map((o,j)=>`<span class="opt">${E(o)}<button class="x" data-act="optDel" data-c="${i}" data-o="${j}">✕</button></span>`).join("")||'<span class="mut">Пунктів ще немає</span>'}</div><div class="f"><input id="o${i}" data-oa placeholder="Новий пункт"><button class="btn alt" data-act="optAdd" data-c="${i}">Додати пункт</button></div></section>`).join("")+
+function vSet(keep){if(!keep){S.draft=JSON.parse(JSON.stringify(S.cfg));S.dopts={...S.opts}}
+$("#view").innerHTML=`<section class="card"><h3>Порівняння в статистиці</h3><select id="cmp">${[["prev","З попереднім періодом (для місяця — з попереднім місяцем)"],["year","З тим самим періодом минулого року"],["none","Не порівнювати"]].map(([v,l])=>`<option value="${v}"${S.dopts.compare===v?" selected":""}>${l}</option>`).join("")}</select><p class="mut sm" style="margin:8px 0 0">Діє для показників, діаграми й друку. Натисніть «Зберегти налаштування» внизу категорій.</p></section><h2 style="margin:4px 0 10px">Категорії та пункти</h2>`+S.draft.map((c,i)=>`<section class="card"><div class="f"><input data-cn="${i}" value="${E(c.name)}" style="flex:1;font-weight:600"><button class="btn red" data-act="catDel" data-c="${i}">Видалити</button></div><div style="margin:8px 0">${c.options.map((o,j)=>`<span class="opt">${E(o)}<button class="x" data-act="optDel" data-c="${i}" data-o="${j}">✕</button></span>`).join("")||'<span class="mut">Пунктів ще немає</span>'}</div><div class="f"><input id="o${i}" data-oa placeholder="Новий пункт"><button class="btn alt" data-act="optAdd" data-c="${i}">Додати пункт</button></div></section>`).join("")+
 `<div class="f"><button class="btn alt" data-act="catAdd">Додати категорію</button><button class="btn" data-act="cfgSave">Зберегти налаштування</button></div>
 <h2 style="margin:24px 0 10px">Користувачі та доступ</h2><div id="ul0"></div>
 <section class="card"><h3>Додати або змінити користувача</h3><div class="f"><input id="ul" placeholder="Логін" autocapitalize="none"><input id="un" placeholder="Імʼя"><input id="up" type="password" placeholder="Пароль (порожній — без змін)"><select id="ur"><option value="user">Працівник</option><option value="admin">Адміністратор</option></select></div>
 <div class="f" style="margin:10px 0">${Object.entries(P).map(([k,v])=>`<label><input type="checkbox" class="pm" value="${k}"> ${v}</label>`).join(" &nbsp; ")}</div><button class="btn" data-act="uSave">Зберегти користувача</button><p class="mut" style="margin:8px 0 0">Адміністратор має доступ до всього, галочки потрібні для працівників.</p></section>`;uList()}
 async function uList(){const {users}=await api("users");S.users=users;$("#ul0").innerHTML=`<div class="card sc"><table>${users.map((u,i)=>`<tr><td><b>${E(u.name)}</b><br><span class="mut">${E(u.login)}</span></td><td>${u.role==="admin"?"Адміністратор":u.perms.map(p=>P[p]).join(", ")||"Без доступу"}</td><td><button class="btn alt" data-act="uEdit" data-u="${i}">Змінити</button> <button class="x" data-act="uDel" data-l="${E(u.login)}">✕</button></td></tr>`).join("")}</table></div>`}
 // ---- старт
-(async()=>{S.tok=ls("tok");if(S.tok&&API.startsWith("http")){try{const j=await api("me");S.user=j.user;S.cfg=j.cfg}catch(e){}}boot()})();
+(async()=>{S.tok=ls("tok");if(S.tok&&API.startsWith("http")){try{const j=await api("me");S.user=j.user;S.cfg=j.cfg;S.opts=j.opts||S.opts}catch(e){}}boot()})();
 </script></body></html>
